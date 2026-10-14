@@ -69,7 +69,7 @@ if ($All) {
 }
 
 # 1. Administrator-Rechte prüfen
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsIdentity]::Administrator)
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     Write-Warning "Skript laeuft NICHT als Administrator. Bereiche wie C:\Windows\Temp, SoftwareDistribution und DISM werden uebersprungen."
     Write-Warning "Fuer die vollstaendige Bereinigung bitte PowerShell 'Als Administrator ausfuehren'."
