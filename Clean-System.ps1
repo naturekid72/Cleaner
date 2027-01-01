@@ -75,15 +75,27 @@ if (-not $isAdmin) {
     Write-Warning "Fuer die vollstaendige Bereinigung bitte PowerShell 'Als Administrator ausfuehren'."
 }
 
+# Groesse einer Datei oder eines Ordners in Bytes (0, wenn nicht vorhanden)
+function Get-ItemSize {
+    param ([string]$LiteralPath)
+    try {
+        $sum = (Get-ChildItem -LiteralPath $LiteralPath -Recurse -Force -File -ErrorAction SilentlyContinue |
+                Measure-Object -Property Length -Sum -ErrorAction SilentlyContinue).Sum
+        if ($sum) { return [long]$sum }
+    } catch { }
+    return [long]0
+}
+
 # Hilfsfunktion zur sicheren Inhalt-Bereinigung (Ordner selbst bleibt immer erhalten!)
 function Clear-FolderContent {
     param (
         [string]$Path,
-        [string]$Description
+        [string]$Description,
+        [string[]]$Exclude = @()
     )
 
     try {
-        if (-not (Test-Path -Path $Path -ErrorAction SilentlyContinue)) {
+        if (-not (Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)) {
             return 0
         }
     } catch {
@@ -92,24 +104,25 @@ function Clear-FolderContent {
 
     Write-Host "Bereinige: $Description..." -ForegroundColor Cyan
 
-    $items = Get-ChildItem -Path $Path -Force -ErrorAction SilentlyContinue
+    $items = Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue |
+             Where-Object { $Exclude -notcontains $_.Name }
     if (-not $items) {
         return 0
     }
 
     $totalBytes = 0
     foreach ($item in $items) {
-        try {
-            $bytes = (Get-ChildItem -Path $item.FullName -Recurse -Force -ErrorAction SilentlyContinue | 
-                      Measure-Object -Property Length -Sum -ErrorAction SilentlyContinue).Sum
-            if ($bytes) { $totalBytes += $bytes }
-        } catch { }
+        $before = Get-ItemSize -LiteralPath $item.FullName
 
-        try {
-            if ($PSCmdlet.ShouldProcess($item.FullName, "Loeschen")) {
-                Remove-Item -Path $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
-            }
-        } catch { }
+        if ($PSCmdlet.ShouldProcess($item.FullName, "Loeschen")) {
+            try {
+                Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            } catch { }
+            # Nur zaehlen, was wirklich weg ist (gesperrte Dateien bleiben liegen)
+            $totalBytes += [math]::Max([long]0, $before - (Get-ItemSize -LiteralPath $item.FullName))
+        } elseif ($WhatIfPreference) {
+            $totalBytes += $before
+        }
     }
 
     return $totalBytes
@@ -165,12 +178,12 @@ $userCleanupTargets = @(
     @{ Path = "$env:LOCALAPPDATA\Microsoft\Windows\IEDownloadHistory"; Description = "Download Historie" },
     @{ Path = "$env:LOCALAPPDATA\Microsoft\Windows\IECompatCache"; Description = "IE Compat Cache" },
     @{ Path = "$env:LOCALAPPDATA\Microsoft\Windows\IECompatUaCache"; Description = "IE Compat UA Cache" },
-    @{ Path = "$env:APPDATA\Microsoft\Windows\Recent"; Description = "Zuletzt verwendete Verknuepfungen (Recent)" }
+    @{ Path = "$env:APPDATA\Microsoft\Windows\Recent"; Description = "Zuletzt verwendete Verknuepfungen (Recent)"; Exclude = @("AutomaticDestinations", "CustomDestinations") } # enthalten angeheftete Schnellzugriff-Ordner und Sprunglisten
 )
 
 foreach ($target in $userCleanupTargets) {
     if ($target.Path) {
-        $totalCleanedBytes += Clear-FolderContent -Path $target.Path -Description $target.Description
+        $totalCleanedBytes += Clear-FolderContent -Path $target.Path -Description $target.Description -Exclude @($target.Exclude | Where-Object { $_ })
     }
 }
 
@@ -245,7 +258,7 @@ if ($IncludeBrowserCache) {
                     Where-Object { $_.Name -eq "Default" -or $_.Name -like "Profile *" }
         
         foreach ($profile in $profiles) {
-            $cacheSubFolders = @("Cache", "Code Cache", "GPUCache", "Service Worker\CacheStorage")
+            $cacheSubFolders = @("Cache", "Code Cache", "GPUCache")
             foreach ($sub in $cacheSubFolders) {
                 $targetPath = Join-Path $profile.FullName $sub
                 $bytesCleaned += Clear-FolderContent -Path $targetPath -Description "$BrowserName $($profile.Name) $sub"
@@ -307,14 +320,15 @@ if ($RunDismCleanup) {
 # ==============================================================================
 # ZUSAMMENFASSUNG
 # ==============================================================================
+$label = if ($WhatIfPreference) { "Simulation abgeschlossen! Moeglicher Speicherplatz" } else { "Bereinigung abgeschlossen! Freigegebener Speicherplatz" }
 $mbCleaned = [math]::Round($totalCleanedBytes / 1MB, 2)
 $gbCleaned = [math]::Round($totalCleanedBytes / 1GB, 2)
 
 Write-Host "`n========================================================" -ForegroundColor Green
 if ($gbCleaned -ge 1) {
-    Write-Host "Bereinigung abgeschlossen! Freigegebener Speicherplatz: ca. $gbCleaned GB ($mbCleaned MB)" -ForegroundColor Green
+    Write-Host "${label}: ca. $gbCleaned GB ($mbCleaned MB)" -ForegroundColor Green
 } else {
-    Write-Host "Bereinigung abgeschlossen! Freigegebener Speicherplatz: ca. $mbCleaned MB" -ForegroundColor Green
+    Write-Host "${label}: ca. $mbCleaned MB" -ForegroundColor Green
 }
 Write-Host "Hinweis: Dateien, die aktuell gesperrt oder in Verwendung sind, wurden sicher uebersprungen." -ForegroundColor Gray
 Write-Host "========================================================" -ForegroundColor Green

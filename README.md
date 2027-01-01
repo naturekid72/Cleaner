@@ -79,3 +79,7 @@ Folgende Verzeichnisse werden **bewusst nicht** berührt:
 * `C:\Windows\Installer`: Enthält MSI-Caches. Das manuelle Löschen würde spätere Updates und Deinstallationen von Programmen dauerhaft beschädigen.
 * `C:\Windows\Prefetch`: Beschleunigt den Start häufig genutzter Programme. Das Löschen verlangsamt das System unnötig.
 * Browser-Cookies / Kennwörter: Es werden ausschließlich temporäre Cache-Verzeichnisse (`Cache`, `Code Cache`, `GPUCache`) geleert.
+* Angeheftete Schnellzugriff-Ordner und Sprunglisten: Im Ordner `Recent` werden nur die Verknüpfungen gelöscht.
+
+## Lizenz
+MIT, siehe [LICENSE](LICENSE)
